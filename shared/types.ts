@@ -307,9 +307,37 @@ export interface ProjectView {
   structure: Structure;
 }
 
+export interface AgentSession {
+  id: string;
+  actor: Actor;
+  projectId?: string;
+  state: 'working' | 'idle' | 'closed';
+  activity: string;
+  summary?: string;
+  summaryAt?: string;
+  promptedAt?: string;
+  history?: { text: string; at: string }[];
+  questions?: SessionQuestion[];
+  updatedAt: string;
+}
+
+export interface SessionQuestion {
+  id: string;
+  text: string;
+  askedAt: string;
+  answer?: { text: string; at: string };
+}
+
+export interface SessionUpdate {
+  kind: 'start' | 'prompt' | 'tool' | 'idle' | 'close' | 'summary';
+  text?: string;
+  projectId?: string;
+}
+
 export type WsMessage =
   | { type: 'snapshot'; project: string; view: ProjectView; event?: PmEvent }
-  | { type: 'projects'; projects: ProjectMeta[] };
+  | { type: 'projects'; projects: ProjectMeta[] }
+  | { type: 'sessions'; sessions: AgentSession[] };
 
 export const STATUS_LABEL: Record<Status, string> = {
   ready: 'Ready',

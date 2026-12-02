@@ -26,7 +26,7 @@ ingests them. The board refreshes itself from those documents on every page load
 ## Set up (once per repo)
 
 ```sh
-command -v pmv || npm i -g https://github.com/timhuang1018/pm-visual-tool/releases/download/v1.2.0/pm-visual-1.2.0.tgz
+command -v pmv || npm i -g https://github.com/timhuang1018/pm-visual-tool/releases/download/v1.3.0/pm-visual-1.3.0.tgz
 pmv init --no-skill --name "<area>"   # repo root; you already have this skill
 pmv open                              # board URL: give it to the user
 ```
@@ -106,6 +106,18 @@ Order of work: **owner requests**, then **pins**, then the work order (critical 
   edits. Update the BACKLOG row, or the brief's Subtasks table and Progress (through the backlog
   owner), and nothing else: the board picks it up on the next page load. `pmv pull` re-reads now.
 - Apply change requests, then `pmv reply C-7 "what changed" --resolve`.
+
+### Report session work
+
+When the PM Visual hook supplies a session ID, reuse that ID throughout the session. Report substantial
+work when it starts and when your focus changes. You can report before there is a task. Lifecycle hooks
+keep the card's activity, time and state current between milestones.
+
+| When | Command |
+|---|---|
+| Work starts or focus changes | `pmv session update <session-id> "short summary of current work"` |
+| You need an answer from the owner | `pmv session ask <session-id> "specific question"` |
+| The hook reports a reply, or you need to check | `pmv session answers <session-id>` |
 
 ## Hand proposals to the backlog owner
 

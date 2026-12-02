@@ -153,6 +153,14 @@ in progress 60%, needs verification 25%, done 0%.
 `NO_REQUIREMENTS` and `TASK_UNLINKED` only count board-only tasks; mirrored rows and subtasks are justified by their brief.
 `BOARD_LARGE` doesn't count brief subtasks.
 
+## Agent sessions
+
+One record per runtime session ID, with its project, state (`working`, `idle` or `closed`), activity,
+optional work summary, history of the last 10 summaries, questions and replies, and latest update time.
+The server persists the newest 50 sessions and any awaiting replies at `data/sessions/latest.json`.
+Session updates work before a task exists and go straight to the strip through the `sessions` WebSocket message.
+The strip labels a working session with no update for ten minutes as **No recent activity**.
+
 ## HTTP API
 
 Base `http://127.0.0.1:<port>/api`. Send `X-Actor: agent:<name>` (or `human:<name>`). JSON in and out.
@@ -160,6 +168,10 @@ Base `http://127.0.0.1:<port>/api`. Send `X-Actor: agent:<name>` (or `human:<nam
 | Method | Path | Body / notes |
 |---|---|---|
 | GET | `/health` | `{ok, dataDir, pid}` |
+| GET | `/sessions` | Recent sessions, newest update first |
+| PUT | `/sessions/:id` | Agent only. `{kind, text?}`; kinds are `start`, `prompt`, `tool`, `idle`, `close`, `summary`. Tool and summary updates require text. |
+| GET / POST | `/sessions/:id/questions` | Read questions and replies. Agents post with `{text}`. |
+| POST | `/sessions/:id/questions/:question/answer` | Owner replies with `{text}`. |
 | GET / POST | `/projects` | list / `{id?, name, description?}` |
 | GET | `/projects/:pid` | `{project, analysis, structure}` |
 | GET | `/projects/:pid/plan.md` | the plan as Markdown (`?limit=N`) |

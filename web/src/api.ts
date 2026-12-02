@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ProjectMeta, ProjectView, WsMessage, PmEvent } from '../../shared/types';
+import type { AgentSession, ProjectMeta, ProjectView, WsMessage, PmEvent } from '../../shared/types';
 
 export class Api {
   constructor(
@@ -33,6 +33,8 @@ export class Api {
   confirmRequirement = (id: string) => this.call('PATCH', `${this.p}/requirements/${id}`, { status: 'confirmed' });
   resolve = (cid: string) => this.call('POST', `${this.p}/comments/${cid}/resolve`, {});
   setPins = (pins: string[]) => this.call('PUT', `${this.p}/pins`, { pins });
+  answerSessionQuestion = (id: string, question: string, text: string) =>
+    this.call('POST', `/api/sessions/${encodeURIComponent(id)}/questions/${encodeURIComponent(question)}/answer`, { text });
 }
 
 export type Conn = 'connecting' | 'live' | 'offline';
@@ -41,6 +43,7 @@ export type Conn = 'connecting' | 'live' | 'offline';
 export function useLiveProject(project: string, onEvent: (e: PmEvent, view: ProjectView) => void) {
   const [view, setView] = useState<ProjectView | null>(null);
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [sessions, setSessions] = useState<AgentSession[]>([]);
   const [conn, setConn] = useState<Conn>('connecting');
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
@@ -61,8 +64,10 @@ export function useLiveProject(project: string, onEvent: (e: PmEvent, view: Proj
         setConn('live');
       };
       ws.onmessage = (m) => {
+        if (closed) return;
         const msg = JSON.parse(m.data) as WsMessage;
         if (msg.type === 'projects') setProjects(msg.projects);
+        else if (msg.type === 'sessions') setSessions(msg.sessions);
         else if (msg.type === 'snapshot' && msg.project === project) {
           setView(msg.view);
           if (msg.event) onEventRef.current(msg.event, msg.view);
@@ -82,5 +87,5 @@ export function useLiveProject(project: string, onEvent: (e: PmEvent, view: Proj
     };
   }, [project]);
 
-  return { view, projects, conn };
+  return { view, projects, sessions, conn };
 }

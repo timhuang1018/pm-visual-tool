@@ -26,7 +26,7 @@ element to request a change. The agent picks it all up through its CLI.
 In any project:
 
 ```sh
-npm i -g https://github.com/timhuang1018/pm-visual-tool/releases/download/v1.2.0/pm-visual-1.2.0.tgz
+npm i -g https://github.com/timhuang1018/pm-visual-tool/releases/download/v1.3.0/pm-visual-1.3.0.tgz
                                                      # the `pmv` CLI (runtime dependency: ws); no package.json changes
 pmv init                                             # creates .pm-visual/, starts the board, installs the agent skill
 pmv open --browser                                   # opens http://127.0.0.1:<port>/#/<project>
@@ -46,6 +46,8 @@ pmv shot                # screenshot a view to check it before handing over (opt
 ```
 
 Try it without an agent: `pmv demo`.
+
+To show live agent sessions in a workspace, use the [session tracking setup checklist](docs/cli.md#enable-session-tracking).
 
 ### With a backlog
 
@@ -67,6 +69,7 @@ briefs, so agents only update the PM's documents. Format and commands: [docs/cli
 
 | Where | What it shows | Why |
 |---|---|---|
+| **Sessions in the top bar** | Project, current work and time. Select a card to see its history and answer questions in the **Sessions** tab. | Follow work across board views before there is a task card. [Enable automatic updates](docs/cli.md#agent-sessions) |
 | **Left: What you asked for** | Requirements. A dashed card is the agent's reading and waits for your **OK**. Click one to trace everything that serves it. | You check that you were understood before work starts |
 | **Overview** | Phase cards in reading order. Green fill = done, red border = on the critical path, dashed = not started. Link labels say what flows between phases. | The big picture at a glance |
 | **Inside a phase** | Its sub-groups or tasks, plus stubs for the phases it connects to. **← Back**, the breadcrumb and the phase strip keep you oriented. | Detail one level at a time |

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 — 2026-12-03
+
+### Live agent sessions
+
+- Follow each session's project, current work, state and update time from the top bar. Select a card to read its history and answer questions in the Sessions tab.
+- Enable workspace-scoped Codex or Claude Code lifecycle hooks with `pmv session hooks`. Tool-level activity is optional.
+- Agents can publish a milestone, ask a question and read replies with `pmv session update`, `pmv session ask` and `pmv session answers`.
+- See the [session tracking setup checklist](docs/cli.md#enable-session-tracking) for installation and verification.
+
 ## 1.2.0 — 2026-10-27
 
 ### Subtasks from briefs, and a board that keeps itself current

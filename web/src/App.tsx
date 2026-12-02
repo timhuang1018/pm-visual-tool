@@ -11,9 +11,10 @@ import { Inspector } from './panels/Inspector';
 import { NewTaskDialog } from './panels/NewTaskDialog';
 import { NowPanel } from './panels/NowPanel';
 import { RequirementsRail } from './panels/RequirementsRail';
+import { SessionPanel, SessionStrip } from './panels/SessionStrip';
 import { actorKind, actorName, reqColor } from './theme';
 
-type Tab = 'now' | 'details' | 'activity';
+type Tab = 'now' | 'details' | 'activity' | 'sessions';
 
 // URL: #/<project>            overview
 //      #/<project>/g/<group>  inside a phase / sub-group
@@ -39,6 +40,7 @@ export default function App() {
   const [trace, setTrace] = useState<string | null>(null);
   const [hoverReq, setHoverReq] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('now');
+  const [sessionId, setSessionId] = useState<string>();
   const [dir, setDir] = useState<DirPref>(() => (localStorage.getItem('pm.dir2') as DirPref) ?? 'auto');
   const [centerOn, setCenterOn] = useState<{ ref: string; n: number } | null>(null);
   const [flash, setFlash] = useState<Set<string>>(new Set());
@@ -65,7 +67,16 @@ export default function App() {
       2400,
     );
   }, []);
-  const { view, projects, conn } = useLiveProject(projectId, onEvent);
+  const { view, projects, sessions, conn } = useLiveProject(projectId, onEvent);
+  const selectedSession = sessions.find((session) => session.id === sessionId) ?? sessions[0];
+  const pendingSessionQuestions = sessions.reduce(
+    (count, session) => count + (session.questions?.filter((question) => !question.answer).length ?? 0),
+    0,
+  );
+  const openSession = (id?: string) => {
+    setSessionId(id);
+    setTab('sessions');
+  };
 
   useEffect(() => {
     const h = () => setRoute(parseHash());
@@ -173,29 +184,31 @@ export default function App() {
   if (!projectId && projects.length) location.hash = `#/${projects[0].id}`;
   if (!view || !scene) {
     return (
-      <div className="boot">
-        <div className="boot-card">
-          <span className={`conn conn-${conn}`} />
-          {conn === 'offline' ? (
-            <>
-              <b>Can't reach the board server.</b>
+      <div className="app app-boot">
+        <div className="boot">
+          <div className="boot-card">
+            <span className={`conn conn-${conn}`} />
+            {conn === 'offline' ? (
+              <>
+                <b>Can't reach the board server.</b>
+                <span className="muted">
+                  Start it with <code>npm run dev</code>. Retrying…
+                </span>
+              </>
+            ) : (
+              <b>{projectId ? `Loading “${projectId}”…` : projects.length ? 'Opening…' : 'No projects yet. Run `pmv init` in your project.'}</b>
+            )}
+            {projects.length > 0 && !projects.some((p) => p.id === projectId) && (
               <span className="muted">
-                Start it with <code>npm run dev</code>. Retrying…
+                No project “{projectId}”. Open{' '}
+                {projects.map((p) => (
+                  <a key={p.id} href={`#/${p.id}`}>
+                    {p.id}{' '}
+                  </a>
+                ))}
               </span>
-            </>
-          ) : (
-            <b>{projectId ? `Loading “${projectId}”…` : projects.length ? 'Opening…' : 'No projects yet. Run `pmv init` in your project.'}</b>
-          )}
-          {projects.length > 0 && !projects.some((p) => p.id === projectId) && (
-            <span className="muted">
-              No project “{projectId}”. Open{' '}
-              {projects.map((p) => (
-                <a key={p.id} href={`#/${p.id}`}>
-                  {p.id}{' '}
-                </a>
-              ))}
-            </span>
-          )}
+            )}
+          </div>
         </div>
       </div>
     );
@@ -232,89 +245,58 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden>
-            <svg viewBox="0 0 32 32" width="26" height="26">
-              <rect width="32" height="32" rx="8" fill="var(--ink)" />
-              <circle cx="9" cy="16" r="3.6" fill="var(--paper)" />
-              <circle cx="23" cy="9" r="3.6" fill="var(--crit)" />
-              <circle cx="23" cy="23" r="3.6" fill="var(--paper)" />
-              <path d="M12 14.6l7.6-4.4M12 17.4l7.6 4.4" stroke="var(--paper)" strokeWidth="1.8" />
-            </svg>
-          </span>
-          <h1>PM Visual</h1>
+        <div className="top-project">
+          <div className="brand">
+            <span className="logo" aria-hidden>
+              <svg viewBox="0 0 32 32" width="26" height="26">
+                <rect width="32" height="32" rx="8" fill="var(--ink)" />
+                <circle cx="9" cy="16" r="3.6" fill="var(--paper)" />
+                <circle cx="23" cy="9" r="3.6" fill="var(--crit)" />
+                <circle cx="23" cy="23" r="3.6" fill="var(--paper)" />
+                <path d="M12 14.6l7.6-4.4M12 17.4l7.6 4.4" stroke="var(--paper)" strokeWidth="1.8" />
+              </svg>
+            </span>
+            <h1>PM Visual</h1>
+          </div>
+          <select id="project-select" className="input input-ghost" value={projectId} onChange={(e) => (location.hash = `#/${e.target.value}`)} aria-label="Project">
+            {projects.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
         </div>
-        <select id="project-select" className="input input-ghost" value={projectId} onChange={(e) => (location.hash = `#/${e.target.value}`)} aria-label="Project">
-          {projects.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
+        <SessionStrip sessions={sessions} projects={projects} selection={tab === 'sessions' ? selectedSession?.id : undefined} onSelect={openSession} />
 
-        <div className="top-right">
-          <div className="search">
-            <IconSearch size={14} />
-            <input
-              id="search"
-              ref={searchRef}
-              className="input"
-              placeholder="Find a task  /"
-              value={search}
-              onFocus={() => setSearchOpen(true)}
-              onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && hits[0]) {
-                  reveal(hits[0].id);
-                  setSearch('');
-                  (e.target as HTMLInputElement).blur();
-                }
-              }}
-            />
-            {searchOpen && hits.length > 0 && (
-              <div className="search-hits">
-                {hits.map((t) => (
-                  <button key={t.id} onMouseDown={() => (reveal(t.id), setSearch(''))}>
-                    <i className={`sdot s-${t.status}`} />
-                    <b className="mono">{t.id}</b> {t.title}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="seg seg-view" role="tablist" aria-label="View">
-            <button className={scope !== 'all' && scope !== 'critical' ? 'on' : ''} onClick={() => (setSelected(null), go('overview'))} title="Requirements → phases → tasks">
-              Phases
-            </button>
-            <button id="view-critical" className={scope === 'critical' ? 'on crit' : ''} onClick={() => (setSelected(null), go('critical'))} title="The chain of tasks that decides when everything is done (c)">
-              <IconBolt size={12} /> Critical path
-            </button>
-            <button id="view-all" className={scope === 'all' ? 'on' : ''} onClick={() => (setSelected(null), go('all'))} title="Every task, boxed by phase">
-              All tasks
-            </button>
-          </div>
-          <button
-            className="icon-btn bordered"
-            onClick={() => setDir((d) => (d === 'auto' ? 'LR' : d === 'LR' ? 'TB' : 'auto'))}
-            title={dir === 'auto' ? 'Layout: automatic (click for left → right)' : dir === 'LR' ? 'Layout: left → right (click for top → down)' : 'Layout: top → down (click for automatic)'}
-          >
-            <IconLayers size={14} />
-          </button>
-          <button id="new-task" className="icon-btn bordered" onClick={() => setNewTask(true)} title="New task (n)">
-            <IconPlus size={14} />
-          </button>
-          <button
-            className="identity"
-            onClick={() => {
-              const v = prompt('Your identity, e.g. human:alice', actor);
-              if (v) setActor(/^(human|agent):/.test(v) ? v : `human:${v}`);
+        <div className="search">
+          <IconSearch size={14} />
+          <input
+            id="search"
+            ref={searchRef}
+            className="input"
+            placeholder="Find a task  /"
+            value={search}
+            onFocus={() => setSearchOpen(true)}
+            onBlur={() => setTimeout(() => setSearchOpen(false), 150)}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && hits[0]) {
+                reveal(hits[0].id);
+                setSearch('');
+                (e.target as HTMLInputElement).blur();
+              }
             }}
-          >
-            {actorKind(actor) === 'agent' ? <IconBot size={13} /> : <IconUser size={13} />}
-            {actorName(actor)}
-            <span className={`conn conn-${conn}`} />
-          </button>
+          />
+          {searchOpen && hits.length > 0 && (
+            <div className="search-hits">
+              {hits.map((t) => (
+                <button key={t.id} onMouseDown={() => (reveal(t.id), setSearch(''))}>
+                  <i className={`sdot s-${t.status}`} />
+                  <b className="mono">{t.id}</b> {t.title}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </header>
 
@@ -334,6 +316,41 @@ export default function App() {
         />
 
         <section className="canvas" aria-label="Flow chart">
+          <div className="canvas-toolbar">
+            <div className="seg seg-view" role="tablist" aria-label="View">
+              <button className={scope !== 'all' && scope !== 'critical' ? 'on' : ''} onClick={() => (setSelected(null), go('overview'))} title="Requirements → phases → tasks">
+                Phases
+              </button>
+              <button id="view-critical" className={scope === 'critical' ? 'on crit' : ''} onClick={() => (setSelected(null), go('critical'))} title="The chain of tasks that decides when everything is done (c)">
+                <IconBolt size={12} /> Critical path
+              </button>
+              <button id="view-all" className={scope === 'all' ? 'on' : ''} onClick={() => (setSelected(null), go('all'))} title="Every task, boxed by phase">
+                All tasks
+              </button>
+            </div>
+            <button
+              className="icon-btn bordered"
+              onClick={() => setDir((d) => (d === 'auto' ? 'LR' : d === 'LR' ? 'TB' : 'auto'))}
+              title={dir === 'auto' ? 'Layout: automatic (click for left → right)' : dir === 'LR' ? 'Layout: left → right (click for top → down)' : 'Layout: top → down (click for automatic)'}
+            >
+              <IconLayers size={14} />
+            </button>
+            <button id="new-task" className="icon-btn bordered" onClick={() => setNewTask(true)} title="New task (n)">
+              <IconPlus size={14} />
+            </button>
+            <button
+              className="identity"
+              aria-label={`Identity: ${actorName(actor)}`}
+              onClick={() => {
+                const v = prompt('Your identity, e.g. human:alice', actor);
+                if (v) setActor(/^(human|agent):/.test(v) ? v : `human:${v}`);
+              }}
+            >
+              {actorKind(actor) === 'agent' ? <IconBot size={13} /> : <IconUser size={13} />}
+              <span className="identity-name">{actorName(actor)}</span>
+              <span className={`conn conn-${conn}`} />
+            </button>
+          </div>
           <CanvasHeader
             view={view}
             scope={scope}
@@ -395,6 +412,10 @@ export default function App() {
               Activity
               {unseen > 0 && tab !== 'activity' && <span className="tab-badge">{unseen > 99 ? '99+' : unseen}</span>}
             </button>
+            <button id="sessions-tab" role="tab" aria-selected={tab === 'sessions'} aria-controls={tab === 'sessions' ? 'session-panel' : undefined} className={tab === 'sessions' ? 'on' : ''} onClick={() => openSession(selectedSession?.id)}>
+              Sessions
+              {pendingSessionQuestions > 0 && <span className="tab-badge alert">{pendingSessionQuestions}</span>}
+            </button>
           </nav>
           {tab === 'now' && (
             <NowPanel
@@ -428,6 +449,7 @@ export default function App() {
             />
           )}
           {tab === 'activity' && <ActivityPanel view={view} onSelect={(r) => selectRef(r)} />}
+          {tab === 'sessions' && <SessionPanel key={selectedSession?.id} session={selectedSession} projects={projects} onAnswer={api.answerSessionQuestion} />}
         </aside>
       </main>
 

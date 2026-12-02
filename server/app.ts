@@ -1,6 +1,8 @@
 // HTTP + WebSocket server (one per project board). REST for humans and agents, WebSocket pushes live snapshots.
 //
 //   GET    /api/projects                         list projects
+//   GET    /api/sessions                         recent sessions across the board server
+//   PUT    /api/sessions/:id                     session lifecycle or activity update
 //   POST   /api/projects                         {id?, name, description?}
 //   GET    /api/projects/:pid                    project + analysis (JSON)
 //   GET    /api/projects/:pid/plan.md            plan written for AI agents (Markdown)
@@ -38,6 +40,7 @@ import { renderBrief, renderProposals } from '../shared/briefText';
 import { renderPlan } from '../shared/planText';
 import type { WsMessage } from '../shared/types';
 import { HttpError, Store } from './store';
+import { SessionStore } from './session-store';
 import { DocSync } from './sync';
 
 
@@ -66,6 +69,7 @@ export interface RunningServer {
 
 export function startServer(opts: ServerOptions): Promise<RunningServer> {
   const store = new Store(opts.dataDir);
+  const sessions = new SessionStore(opts.dataDir);
   if (opts.seedSample) store.seedSample();
   const DIST = opts.uiDir;
   const startedAt = new Date().toISOString();
@@ -93,6 +97,28 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
   };
 
   route('GET', '/api/health', () => ({ ok: true, app: 'pm-visual', version: opts.version ?? null, dataDir: opts.dataDir, startedAt, pid: process.pid }));
+  route('GET', '/api/sessions', () => sessions.list());
+  route('PUT', '/api/sessions/:id', (req, { id }, body) => {
+    const previous = sessions.find(id);
+    const projectId = typeof body?.projectId === 'string' && store.has(body.projectId) ? body.projectId : undefined;
+    if (sessions.update(id, actorOf(req), body, projectId)) broadcastSessions();
+    if (body?.kind === 'prompt') return {
+      ok: true,
+      remind: !previous?.promptedAt,
+      newAnswers: previous?.questions?.some((question) => question.answer && question.answer.at >= (previous.promptedAt ?? '')) ?? false,
+    };
+    return { ok: true };
+  });
+  route('GET', '/api/sessions/:id/questions', (_r, { id }) => sessions.get(id).questions ?? []);
+  route('POST', '/api/sessions/:id/questions', (req, { id }, body) => {
+    const question = sessions.ask(id, actorOf(req), body?.text);
+    broadcastSessions();
+    return question;
+  });
+  route('POST', '/api/sessions/:id/questions/:question/answer', (req, { id, question }, body) => {
+    if (sessions.answer(id, question, actorOf(req), body?.text)) broadcastSessions();
+    return { ok: true };
+  });
   route('GET', '/api/projects', () => store.listProjects());
   route('POST', '/api/projects', (req, _p, b) => {
     const p = store.createProject(b ?? {}, actorOf(req, b));
@@ -230,6 +256,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
     const pid = url.searchParams.get('project');
     subs.set(ws, pid);
     push(ws, { type: 'projects', projects: store.listProjects() });
+    push(ws, { type: 'sessions', sessions: sessions.list() });
     // Loading the page is the refresh: read the documents first, then show the board.
     if (pid && store.has(pid)) push(ws, { type: 'snapshot', project: pid, view: store.view(fresh(pid)) });
     ws.on('message', (raw) => {
@@ -248,6 +275,10 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   function push(ws: WebSocket, msg: WsMessage) {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
+  }
+
+  function broadcastSessions() {
+    for (const ws of subs.keys()) push(ws, { type: 'sessions', sessions: sessions.list() });
   }
 
   // Coalesce bursts (e.g. bulk task creation) into one snapshot per project per tick.

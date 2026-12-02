@@ -17,8 +17,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { briefPath, matchRows, parseBacklog, parseSubtasks, renderSubtasks, writeSubtasks, type BacklogRow } from '../shared/backlog';
 import { exportSubtasks, guessRows } from '../shared/subtasks';
+import type { SessionQuestion } from '../shared/types';
+import { hookConfig, readSessionHook, RUNTIME_NAMES } from './session';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PORT = 4317;
 
@@ -47,9 +49,9 @@ interface Board {
   config: Config;
 }
 
-function findBoard(): Board | null {
+function findBoard(cwd = process.cwd()): Board | null {
   if (process.env.PM_DIR) return loadBoard(path.resolve(process.env.PM_DIR));
-  let cur = process.cwd();
+  let cur = path.resolve(cwd);
   for (;;) {
     const dir = path.join(cur, '.pm-visual');
     if (existsSync(path.join(dir, 'config.json'))) return loadBoard(dir);
@@ -64,7 +66,8 @@ function loadBoard(dir: string): Board | null {
   return { dir, root: path.dirname(dir), config: JSON.parse(readFileSync(file, 'utf8')) };
 }
 
-const board = findBoard();
+const isSessionHookCommand = args[0] === 'session' && (args[1] === 'hook' || args[1] === 'hooks');
+const board = isSessionHookCommand ? null : findBoard();
 const ACTOR = flags.actor ?? process.env.PM_ACTOR ?? 'agent:ai';
 const BASE = (flags.url ?? process.env.PM_URL ?? `http://127.0.0.1:${board?.config.port ?? DEFAULT_PORT}`).replace(/\/$/, '');
 let PROJECT = flags.project ?? process.env.PM_PROJECT ?? board?.config.project ?? '';
@@ -248,6 +251,9 @@ Planning: requirements → phases → tasks
 
 Working
   pmv start <id> | verify <id> | done <id> | block <id> "<reason>" | status <id> <status>
+  pmv session update <session-id> "<what you are working on>"  Short status, no task required
+  pmv session ask <session-id> "<question>" | pmv session answers <session-id>
+  pmv session hooks <codex|claude> [--tool-activity]   Print automatic update configuration
 
 Backlog bridge (read-only on the backlog file; default docs/BACKLOG.md [+ docs/BACKLOG-done.md])
   The board re-reads the backlog and tracked briefs on every page load, read and file change.
@@ -310,6 +316,8 @@ async function main() {
       return shot();
     case 'demo':
       return demo();
+    case 'session':
+      return sessionCmd();
 
     case 'projects':
       for (const p of await api('GET', '/api/projects')) console.log(`${p.id}\t${p.name}`);
@@ -636,6 +644,69 @@ async function exportCmd(project: any, ids: string[], ctx: { files: string[]; by
     `\nBoard: ${plans.map((pl) => `${pl.ids.length} cards → ${pl.row}`).join(', ')}. They keep their ids, comments and approvals and follow the brief once its table lists them${flags.write ? '' : ' (paste the table under "## Subtasks" in the brief)'}; the board picks it up on the next page load.`,
   );
   if (flags.write) await syncNow();
+}
+
+async function sessionCmd() {
+  const [action, idOrRuntime, text] = rest;
+  if (action === 'update' || action === 'ask' || action === 'answers') {
+    const usage = `session ${action} <session-id>${action === 'answers' ? '' : ' "<text>"'}`;
+    const id = need(idOrRuntime, usage);
+    const endpoint = `/api/sessions/${encodeURIComponent(id)}`;
+    if (action === 'answers') {
+      const questions: SessionQuestion[] = await api('GET', `${endpoint}/questions`);
+      const answers = questions.flatMap((question) => question.answer ? [`Q: ${question.text}\nA: ${question.answer.text}`] : []);
+      return out(answers.join('\n\n') || 'No replies yet.');
+    }
+    if (action === 'ask') {
+      await api('POST', `${endpoint}/questions`, { text: need(text, usage) });
+      return;
+    }
+    await api('PUT', endpoint, { kind: 'summary', text: need(text, usage), projectId: PROJECT || undefined });
+    return;
+  }
+  if ((action !== 'hook' && action !== 'hooks') || (idOrRuntime !== 'codex' && idOrRuntime !== 'claude'))
+    fail('usage: pmv session hooks <codex|claude> | session update | session ask | session answers');
+  const runtime = idOrRuntime;
+  if (action === 'hooks') return out(hookConfig(runtime, flags['tool-activity'] === 'true'));
+
+  // Hooks report opportunistically. A stopped board must never delay or fail the agent turn.
+  try {
+    const event = readSessionHook(runtime);
+    if (!event) return;
+    const target = findBoard(event.cwd);
+    const override = flags.url ?? process.env.PM_URL;
+    if (!target && !override) return;
+    const base = override?.replace(/\/$/, '') ?? `http://127.0.0.1:${target!.config.port}`;
+    const signal = AbortSignal.timeout(600);
+    if (target && !override) {
+      const check = await fetch(`${base}/api/health`, { signal });
+      if (!check.ok) return;
+      const info = await check.json();
+      if (info.app !== 'pm-visual' || info.dataDir !== path.join(target.dir, 'data')) return;
+    }
+    const res = await fetch(`${base}/api/sessions/${encodeURIComponent(event.id)}`, {
+      method: 'PUT',
+      signal,
+      headers: { 'content-type': 'application/json', 'x-actor': `agent:${RUNTIME_NAMES[runtime]}` },
+      body: JSON.stringify({ ...event.update, projectId: flags.project ?? process.env.PM_PROJECT ?? target?.config.project }),
+    });
+    if (res.ok && event.update.kind === 'prompt') {
+      const { remind, newAnswers } = await res.json();
+      const context = [
+        remind && `PM Visual: at work milestones run pmv session update ${event.id} "short summary". Use pmv session ask ${event.id} "question" when you need input.`,
+        newAnswers && `PM Visual has new replies. Read them with pmv session answers ${event.id}.`,
+      ].filter(Boolean).join(' ');
+      if (!context) return;
+      out({
+        hookSpecificOutput: {
+          hookEventName: 'UserPromptSubmit',
+          additionalContext: context,
+        },
+      });
+    }
+  } catch {
+    // An unavailable board or malformed hook payload has no effect on the agent.
+  }
 }
 
 async function setStatus(id: string, status: string | undefined) {

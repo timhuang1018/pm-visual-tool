@@ -16,7 +16,7 @@ Humans mostly use `init`, `open` and the browser.
 | `pmv demo` | Creates a small demo project |
 | `pmv projects`, `pmv project-create <id> "<name>"`, `pmv use <id>` | Several boards in one project |
 
-Any command that talks to the board starts it first if it isn't running.
+Commands that talk to the board start it if needed. Automatic session hooks report while the board server is running.
 
 ## Reading
 
@@ -55,6 +55,58 @@ Any command that talks to the board starts it first if it isn't running.
 | `pmv done <id>` | `done`. Refused while an owner gate is pending |
 | `pmv block <id> "<reason>"` | `blocked`, plus a question to the owner with the reason |
 | `pmv status <id> <status>` | Any status: `ready`, `in_progress`, `needs_verification`, `blocked`, `done` |
+
+### Agent sessions
+
+#### Enable session tracking
+
+Enable tracking per workspace. The hook creates and updates the card from session events. The agent adds
+the work summaries and questions shown on that card.
+
+1. **CLI and board.** Put a build whose `pmv help` lists `session hooks` on the agent's PATH. For a local build,
+   see [packaging the CLI](development.md#packaging). From the workspace root, run `pmv init` for a new board or
+   `pmv open` for an existing board. Restart the workspace's board after upgrading with `pmv stop` and `pmv open`.
+2. **Hooks.** Generate the configuration for the agent runtime and merge it into the workspace file below.
+   Append to each matching event array so the existing hooks still run. In Codex, trust the project and review
+   the hook commands in `/hooks`. In Claude Code, accept workspace trust when prompted.
+   [Codex hook configuration](https://developers.openai.com/codex/hooks) · [Claude Code hook configuration](https://code.claude.com/docs/en/hooks)
+
+   | Runtime | Generate | Workspace file |
+   |---|---|---|
+   | Codex | `pmv session hooks codex` | `.codex/hooks.json` |
+   | Claude Code | `pmv session hooks claude` | `.claude/settings.local.json` |
+
+3. **Agent instructions.** Use the current [PM Visual session instructions](../agent/pm-visual/SKILL.md#report-session-work).
+   `pmv init` installs the bundled skill on first setup when a user-wide copy is absent. Refresh an older
+   installed copy, or put the session instructions in the workspace's `AGENTS.md` for Codex or `CLAUDE.md`
+   for Claude Code. The first prompt hook supplies the session ID and a short reminder.
+4. **Check it.** Start or resume the agent in the workspace and send a prompt. A card should appear in the top
+   bar and go idle when the turn ends. To verify replies, have the agent post a session question, answer it in
+   the **Sessions** tab, and have the agent read it with `pmv session answers`.
+
+For a separate worktree, set `PM_DIR` to the board workspace's `.pm-visual` directory before launching the
+agent. With several boards in one workspace, `pmv use <project-id>` selects the default project.
+
+#### Commands
+
+| Command | Does |
+|---|---|
+| `pmv session hooks <codex\|claude> [--tool-activity]` | Prints the runtime's hook configuration. |
+| `pmv session update <session-id> "<summary>"` | Sets a short work summary, up to 140 characters. The prompt hook gives the agent the session ID and command. |
+| `pmv session ask <session-id> "<question>"` | Adds a badge to the card and a reply field to the **Sessions** tab. |
+| `pmv session answers <session-id>` | Reads replies from the board. The prompt hook flags replies on the next turn. |
+
+#### Hook frequency and cost
+
+The default registers `SessionStart`, `UserPromptSubmit`, `Stop` and `SessionEnd`, plus `Interrupt` for Codex.
+A normal turn runs two local callbacks. `--tool-activity` also registers `PreToolUse` for supported tools, and
+the server throttles repeated activity writes to one per 15 seconds. If you installed the earlier PM Visual
+tool hooks, remove those entries when updating the configuration.
+
+The callbacks make no model calls. The first prompt adds a short reminder to publish milestones, and a later
+prompt only adds a notice when replies have arrived since the previous prompt. Explicit agent updates incur
+the normal cost of a tool call. Hook updates never include prompt text, transcripts, or tool arguments.
+Hooks skip reporting if the board server is stopped.
 
 ## Backlog bridge
 
